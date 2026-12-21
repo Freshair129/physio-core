@@ -1,0 +1,17 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+
+# Persisted body state written at runtime (never commit)
+consciousness/
+**/physio_core_state.json
+
+# Secrets
+.env
+.env.*

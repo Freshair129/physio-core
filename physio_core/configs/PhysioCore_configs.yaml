@@ -1,0 +1,360 @@
+# ============================================================
+# PhysioCore Configuration
+# Unified Source of Truth (SSOT)
+# version: 9.1.0-C1 (Consolidated)
+# ============================================================
+
+schema: PhysioCore-Configs-v9.1
+version: 9.1.0-C1
+updated: "2026-01-12"
+
+# ------------------------------------------------------------
+# 1. Global System Settings
+# ------------------------------------------------------------
+global:
+  module_name: "PhysioCore"
+  role: "Biological Simulation Engine"
+  time_unit: "seconds"
+  # update_rate_hz / max_dt_sec below describe a continuous 30Hz background loop
+  # that is NOT implemented - PhysioCore steps reactively, once per turn, not on
+  # a fixed-rate thread. Do not use these two values for reactive-tick dt (see
+  # reactive_tick below): 0.2s is calibrated for a fast continuous loop and would
+  # clamp every real inter-turn gap down to near-zero, defeating the point of
+  # tying decay to real elapsed time.
+  update_rate_hz: 30.0
+  max_dt_sec: 0.2
+  deterministic: true
+
+  # Gland magnitude calibration. The authored per-gland numbers (inventory_max,
+  # refill_rate_base, max_output_dt, all in pg and pg/s) were written independently of
+  # each hormone's plasma pool (baseline x distribution volume) and half-life, so one
+  # gland could not move its hormone by more than ~1% while another overshot its
+  # documented range 70-fold.
+  #   pool_relative: rescale each gland's three magnitudes by one factor so that its
+  #     maximum stimulated output, at saturating drive, settles plasma at the hormone's
+  #     own documented peak (ranges.max / morning_max / night_max / day_max):
+  #         max_output = k * V * (peak - baseline)
+  #     Authored timescales are kept (seconds of full output, refill time).
+  #   legacy: use the authored magnitudes unchanged.
+  gland_scaling: pool_relative
+
+  # Receptor Kd calibration. Kd values were authored in a numeric scale unrelated to
+  # each hormone's plasma units, so for 6 hormones (cortisol, dopamine, oxytocin,
+  # vasopressin, GABA, endorphin) Kd sat far above the documented peak and the
+  # receptor never responded.
+  #   spec_relative: when a hormone's lowest Kd is above its documented peak, scale all
+  #     of its receptors by one factor so their mean Kd is midway between baseline and
+  #     peak (relative order kept). Kd already inside the range is left untouched, as
+  #     is a hormone with no peak above baseline (adenosine).
+  #   legacy: use the authored Kd unchanged.
+  receptor_scaling: spec_relative
+
+  # Full-scale level for the baseline-relative activation that consumers and the
+  # autonomic layer read: baseline + fraction * (documented peak - baseline).
+  # < 1 because a normal acute event reaches only part of the documented peak with the
+  # present glands; raise toward 1 once glands are calibrated to a maximal event.
+  activation_full_scale_fraction: 0.25
+
+  # Reactive (turn-based) ticking: PhysioCore reacts to one STIMULUS_PERCEIVED
+  # event per turn instead of running on a fixed clock. dt for that tick was
+  # previously a hard-coded 60.0 regardless of how much real time had actually
+  # passed, so the same stimulus at t0 and at t+1h produced identical decay -
+  # biological history did not matter despite the architecture's own claim that
+  # it should.
+  # Bumped whenever a change alters hormone magnitudes. Stored on every new
+  # episode (state_snapshot.calibration); episodes without it are "pre-calibration".
+  calibration_version: "2026-12-p2cd"
+
+  # surge_mode: graded | legacy. graded: hormones flagged `secretion.surge` in the spec
+  # release surge_fraction x intensity^2 of their store from the first non-trivial
+  # stimulus (dose-response is continuous and monotonic). legacy: every gland, only
+  # above intensity 0.8, which gave a cliff and an inverse response below it.
+  # time_model: recover_then_event | legacy. recover_then_event: each turn first lives
+  # through the real gap since the last turn with no stimulus (no 3600 s cap), then
+  # applies the message as a point event read after reaction_latency_sec. legacy: the
+  # stimulus is spread over the whole (capped) gap and so back-dated to its start.
+  time_model: recover_then_event
+  reaction_latency_sec: 5.0
+  recovery:
+    max_gap_sec: 2592000.0   # 30 days, numeric hygiene only
+    substep_sec: 30.0        # recovery sub-step size ...
+    max_substeps: 240        # ... but never more than this many per turn
+    min_chunk_sec: 1.0
+
+  surge_mode: graded
+  surge_fraction: 0.40
+
+  # stimulus_combination: positive_part | net. positive_part: glands see only the
+  # positive drive, and a calming trigger suppresses basal production only by what the
+  # drive leaves over (never below 1 - max_basal_suppression of basal). net: signed sum.
+  stimulus_combination: positive_part
+  max_basal_suppression: 0.7
+
+  reactive_tick:
+    min_dt_sec: 0.5       # floor: two turns closer than this still credit some decay
+    max_dt_sec: 3600.0    # cap: a long idle gap does not dump hours of decay/basal
+                           # secretion into a single tick; circadian phase (which
+                           # reads the wall clock directly) is unaffected by this cap
+    first_tick_dt_sec: 60.0  # no prior tick this process - matches the old constant
+
+# ------------------------------------------------------------
+# 2. Model Parameters (External References)
+# ------------------------------------------------------------
+model_parameters:
+  hormone_specs: "hormone_spec_ml.yaml"  # Large chemical database
+
+# ------------------------------------------------------------
+# 3. Subsystem Configurations
+# ------------------------------------------------------------
+subsystems:
+
+  # ==========================================================
+  # 3.1 Blood & Circulation
+  # ==========================================================
+  blood:
+    total_volume_ml: 5000
+    
+    compartments:
+      arterial: { volume_fraction: 0.15, compliance: 1.5, resistance: 1.0 }
+      capillary: { volume_fraction: 0.10, compliance: 4.0, resistance: 3.0 }
+      venous: { volume_fraction: 0.75, compliance: 20.0, resistance: 0.5 }
+
+    hemodynamics:
+      heart_rate_bpm: 70
+      stroke_volume_ml: 70
+      cardiac_output_l_min: 5.0
+      blood_viscosity: { baseline: 1.0, dehydration_factor: 1.3, anemia_factor: 0.7 }
+
+    hormone_transport:
+      distribution_volume_ml: 5000
+      mixing_model: "instant_plasma"
+      clearance: { mode: "half_life", lazy_decay: true }
+
+    plasma_proteins:
+      albumin: { concentration_g_dl: 4.0 }
+      shbg: { concentration_nmol_l: 30 }
+      cbg: { concentration_nmol_l: 35 }
+      
+    binding:
+      testosterone: { albumin_kd: 0.6, shbg_kd: 1.0 }
+      cortisol: { albumin_kd: 0.7, cbg_kd: 0.8 }
+
+  # ==========================================================
+  # 3.2 Autonomic Nervous System (ANS)
+  # ==========================================================
+  autonomic:
+    # tonic_relative: resting tone + signed baseline-relative hormone effects, smoothed
+    # with real time constants (review F2/F6/F7). legacy: absolute receptor signals and
+    # a per-tick alpha (drifts away from rest, applies inhibitory signs backwards).
+    mode: tonic_relative
+    tonic: { sympathetic: 0.30, parasympathetic: 0.50 }
+    tau_sec:
+      sympathetic_rise: 2.0
+      sympathetic_decay: 90.0
+      parasympathetic_rise: 20.0
+      parasympathetic_decay: 60.0
+    smoothing: { alpha_sympathetic: 0.2, alpha_parasympathetic: 0.1 }
+    balance_sensitivity: 1.0
+
+    hormone_weights:
+      # Sympathetic Drivers
+      ESC_H01_ADRENALINE: { sympathetic: 0.95, parasympathetic: 0.0 }
+      ESC_N01_NORADRENALINE: { sympathetic: 0.85, parasympathetic: 0.0 }
+      ESC_H02_CORTISOL: { sympathetic: 0.60, parasympathetic: 0.05 }
+      ESC_N02_DOPAMINE: { sympathetic: 0.50, parasympathetic: 0.0 }
+      ESC_H06_TESTOSTERONE: { sympathetic: 0.40, parasympathetic: 0.0 }
+      
+      # Parasympathetic Drivers
+      ESC_H04_OXYTOCIN: { sympathetic: 0.0, parasympathetic: 0.80 }
+      ESC_N05_GABA: { sympathetic: -0.2, parasympathetic: 0.90 }
+      ESC_N03_SEROTONIN: { sympathetic: -0.1, parasympathetic: 0.50 }
+      ESC_N04_ENDORPHIN: { sympathetic: -0.3, parasympathetic: 0.60 }
+      ESC_H14_MELATONIN: { sympathetic: -0.5, parasympathetic: 0.70 }
+
+    reflex_integration:
+      enabled: true
+      mappings:
+        threat_surge: { target: "sympathetic", gain: 0.8 }
+        startle_surge: { target: "sympathetic", gain: 1.0 }
+        freeze_reflex: { target: "sympathetic", gain: 0.5, secondary_target: "parasympathetic", secondary_gain: 0.5 }
+
+  # ==========================================================
+  # 3.2b Vitals (heart / respiration rate)
+  # ==========================================================
+  # time_constant: rates relax with real time constants and `bpm` is the mean rate
+  # (the respiratory arrhythmia is reported separately as `bpm_instant`).
+  # base_hr / base_rr are the intercepts that put the resting tone (sympathetic 0.30,
+  # parasympathetic 0.50, adrenaline ~10 pg/mL) at ~72 bpm and ~14 breaths/min.
+  vitals:
+    mode: time_constant
+    base_hr: 56.0
+    base_rr: 9.5
+    tau_sec: { hr_rise: 3.0, hr_decay: 45.0, rr_rise: 10.0, rr_decay: 30.0 }
+
+  # ==========================================================
+  # 3.3 Endocrine Regulation (HPA / Circadian)
+  # ==========================================================
+  endocrine_regulation:
+    HPA_axis:
+      enabled: true
+      # mode: cascade | legacy. cascade: CRH -> ACTH -> adrenal are lags with the tau_sec
+      # below (review P1-C), the output is the EXCESS drive above rest and it multiplies
+      # cortisol production by (1 + cortisol_gain * excess); a rested body has none, so
+      # cortisol no longer drifts at rest. legacy: per-tick EMA stimulus into the gland.
+      mode: cascade
+      # Seconds of perceived stressor one message stands for (interpolated, uncalibrated).
+      appraisal_sec: 120.0
+      # Production multiplier = 1 + cortisol_gain_max * x / (x + cortisol_half_excess),
+      # x = excess drive above rest (saturating, ACTH receptors). A sustained maximal
+      # stressor settles cortisol near 4x baseline (20 ug/dL, inside 5-23). Both values
+      # are interpolated, not measured.
+      cortisol_gain_max: 3.0
+      cortisol_half_excess: 0.02
+      # Gland this axis drives. Must be a hormone id, because EndocrineController
+      # keys its stimuli by hormone id - the previous short code "COR" was dropped.
+      target_hormone: "ESC_H02_CORTISOL"
+      dynamics:
+        # tau_sec: first-order lag of each stage (CRH 3 min, ACTH 10 min, adrenal
+        # secretion 5 min), review P1-C. latency_sec is not read in either mode.
+        hypothalamus: { input: { stress_signal: 1.0, uncertainty: 0.6, safety_signal: -0.8 }, gain: 1.0, baseline: 0.1, tau_sec: 180.0 }
+        pituitary: { gain: 0.9, latency_sec: 60.0, tau_sec: 600.0 }
+        adrenal: { gain: 1.0, latency_sec: 300.0, tau_sec: 300.0 }
+      negative_feedback:
+        # source must be a plasma key (hormone id). threshold/sensitivity are in the
+        # hormone's own unit (ug/dL), calibrated against hormone_spec_ml.yaml
+        # ESC_H02_CORTISOL: baseline 5.0, morning range 5.0-23.0, critical 40.0.
+        # threshold 12.0 sits mid-range so inhibition engages above normal load;
+        # sensitivity 0.35 spreads the curve across that range instead of saturating.
+        cortisol_inhibition:
+          source: "ESC_H02_CORTISOL"
+          threshold: 12.0
+          sensitivity: 0.35
+          strength: 0.7
+          curve: "sigmoid"
+      output: { hormone: "COR", apply_to: "stimulus_modifier", weight: 1.0 }
+
+    circadian:
+      enabled: true
+      # mode: setpoint | legacy. setpoint (review P1-D): each hormone below follows a
+      # smooth daily curve of its resting level in local time; the body is pulled toward
+      # it with the hormone's own half-life and activation is read relative to
+      # it. No stimulus drive is added (legacy added +0.15 to MEL/COR/GH at every hour
+      # and tripped the melatonin surge). Zeitgebers and the windows below are legacy-only.
+      mode: setpoint
+      setpoints:
+        # cortisol: baseline x ratio; peak ~08:00 at 3x the evening trough (WE 2-4x).
+        ESC_H02_CORTISOL: { shape: cosine, peak_hour: 8.0, power: 2.0, ratio_min: 1.0, ratio_max: 3.0 }
+        # melatonin: day < 10 pg/mL, night 60-200 (spec ranges), ~21:00-07:00.
+        ESC_H14_MELATONIN: { shape: window, peak_hour: 2.0, halfwidth_hours: 5.5, edge_hours: 0.5, day_level: 1.0, night_level: 100.0 }
+        # growth hormone: sleep burst around 23:00-03:00, spec range 0.1-10 ng/mL.
+        ESC_H15_GROWTH_HORMONE: { shape: window, peak_hour: 1.0, halfwidth_hours: 2.5, edge_hours: 0.6, day_level: 0.1, night_level: 3.0 }
+      clock: { period_hours: 24.0, phase_reference: "local_time" }
+      zeitgebers:
+        light:
+          daylight: { gain: 1.0 }
+          darkness: { gain: -1.0 }
+          blue_light: { gain: -1.2 }
+        activity:
+          active: 0.3
+          inactive: -0.2
+      hormone_modulation:
+        MEL: { night_peak: { start_hour: 21, end_hour: 6, amplitude: 1.0 }, daylight_suppression: -1.0 }
+        COR: { morning_peak: { start_hour: 6, end_hour: 9, amplitude: 0.6 }, evening_suppression: -0.3 }
+        GH: { deep_night_window: { start_hour: 23, end_hour: 3, amplitude: 0.8 } }
+
+  # ==========================================================
+  # 3.4 Receptors & Transduction
+  # ==========================================================
+  receptors:
+    receptor_mapping:
+      ESC_H01_ADRENALINE:
+        Amygdala: { kd: 45.0, hill_n: 2.2, bmax: 1.0, efficacy: 1.0 }
+        Prefrontal_Cortex: { kd: 60.0, hill_n: 1.8, bmax: 0.8, efficacy: 0.9 }
+      ESC_H02_CORTISOL:
+        Amygdala: { kd: 120.0, hill_n: 1.2, bmax: 0.9, efficacy: 1.0 }
+        Hippocampus: { kd: 150.0, hill_n: 1.0, bmax: 0.7, efficacy: 0.8 }
+      ESC_N01_NORADRENALINE:
+        Amygdala: { kd: 60.0, hill_n: 1.8, bmax: 1.0, efficacy: 1.0 }
+        Locus_Coeruleus: { kd: 50.0, hill_n: 2.0, bmax: 0.9, efficacy: 1.0 }
+      ESC_N02_DOPAMINE:
+        VTA: { kd: 80.0, hill_n: 1.5, bmax: 1.0, efficacy: 1.0 }
+        Nucleus_Accumbens: { kd: 70.0, hill_n: 1.6, bmax: 1.0, efficacy: 1.0 }
+        Prefrontal_Cortex: { kd: 100.0, hill_n: 1.3, bmax: 0.8, efficacy: 0.9 }
+      ESC_N03_SEROTONIN:
+        Raphe_Nucleus: { kd: 150.0, hill_n: 1.1, bmax: 0.8, efficacy: 1.0 }
+        Prefrontal_Cortex: { kd: 180.0, hill_n: 1.0, bmax: 0.7, efficacy: 0.8 }
+        Amygdala: { kd: 200.0, hill_n: 1.0, bmax: 0.6, efficacy: -0.5 }
+      ESC_H04_OXYTOCIN:
+        Hypothalamus: { kd: 300.0, hill_n: 1.0, bmax: 1.0, efficacy: 1.0 }
+        Amygdala: { kd: 350.0, hill_n: 1.0, bmax: 0.8, efficacy: -0.6 }
+        Nucleus_Accumbens: { kd: 320.0, hill_n: 1.1, bmax: 0.9, efficacy: 0.8 }
+      ESC_H05_VASOPRESSIN:
+        Hypothalamus: { kd: 250.0, hill_n: 1.3, bmax: 0.9, efficacy: 1.0 }
+        Amygdala: { kd: 280.0, hill_n: 1.2, bmax: 0.7, efficacy: 0.7 }
+      ESC_N05_GABA:
+        Amygdala: { kd: 250.0, hill_n: 1.4, bmax: 0.9, efficacy: -1.0 }
+        Prefrontal_Cortex: { kd: 270.0, hill_n: 1.3, bmax: 0.8, efficacy: -0.8 }
+        Hippocampus: { kd: 300.0, hill_n: 1.2, bmax: 0.7, efficacy: -0.7 }
+      ESC_H14_MELATONIN:
+        Suprachiasmatic_Nucleus: { kd: 100.0, hill_n: 2.0, bmax: 1.0, efficacy: 1.0 }
+        Pineal_Gland: { kd: 90.0, hill_n: 2.1, bmax: 0.9, efficacy: 1.0 }
+      ESC_N06_ADENOSINE:
+        Basal_Forebrain: { kd: 700.0, hill_n: 1.6, bmax: 1.0, efficacy: -0.9 }
+        Prefrontal_Cortex: { kd: 750.0, hill_n: 1.5, bmax: 0.8, efficacy: -0.7 }
+      ESC_N04_ENDORPHIN:
+        Periaqueductal_Gray: { kd: 200.0, hill_n: 1.4, bmax: 1.0, efficacy: 1.0 }
+        Amygdala: { kd: 250.0, hill_n: 1.3, bmax: 0.8, efficacy: -0.5 }
+
+  # ==========================================================
+  # 3.5 Reflexes (Fast Path)
+  # ==========================================================
+  reflex:
+    # Pathways are keyed by catalog trigger ids (the names a caller can actually send). The
+    # surge is inventory x intensity x Gain_Factor x gain_modifier, capped at
+    # Saturation_Cutoff, so it is proportional to intensity and reaches ~1.0 only at
+    # intensity 1.0 (it used to saturate at intensity 0.14). Steroid and prolactin
+    # reflexes were removed: those hormones do not release in the neural fast path.
+    tuning:
+      Gain_Factor: 0.05   # surge is added to a receptor signal (full-scale activation is ~0.2-0.3 of signal); tuned by probe
+      Saturation_Cutoff: 0.10
+      Reflex_Decay_Rate: 0.9
+      Inhibition_Threshold: 0.05
+
+    pathway_mapping:
+      - { path_id: "AFFILIATION_FAST", stimulus_type: "trust_event", target_receptor: "ESC_H04_OXYTOCIN", gain_modifier: 1.0 }
+      - { path_id: "TOUCH_FAST", stimulus_type: "physical_touch", target_receptor: "ESC_H04_OXYTOCIN", gain_modifier: 1.0 }
+      - { path_id: "REWARD_SURGE", stimulus_type: "achievement", target_receptor: "ESC_N02_DOPAMINE", gain_modifier: 1.0 }
+      - { path_id: "NOVELTY_SURGE", stimulus_type: "novelty", target_receptor: "ESC_N02_DOPAMINE", gain_modifier: 1.0 }
+      - { path_id: "FIGHT_OR_FLIGHT_FAST", stimulus_type: "acute_threat", target_receptor: "ESC_H01_ADRENALINE", gain_modifier: 1.0 }
+      - { path_id: "PANIC_FAST", stimulus_type: "panic_event", target_receptor: "ESC_H01_ADRENALINE", gain_modifier: 1.0 }
+      - { path_id: "THREAT_NE_FAST", stimulus_type: "acute_threat", target_receptor: "ESC_N01_NORADRENALINE", gain_modifier: 0.8 }
+      - { path_id: "PANIC_NE_FAST", stimulus_type: "panic_event", target_receptor: "ESC_N01_NORADRENALINE", gain_modifier: 0.8 }
+      - { path_id: "ALERT_SIGNAL", stimulus_type: "uncertainty", target_receptor: "ESC_N01_NORADRENALINE", gain_modifier: 0.5 }
+      # Affective pathways (review P0 label reachability). A negative gain_modifier lowers
+      # the receptor signal. Without them only fear and reward could reach a downstream consumer:
+      # the spec maps loss/insult/praise to one slow hormone each (or only suppresses it),
+      # which cannot move an axis within a turn. Magnitudes are interpolated, tuned by probe.
+      # Anger = approach-oriented threat: arousal, drive up, affiliation down.
+      - { path_id: "ANGER_NE", stimulus_type: "aggression", target_receptor: "ESC_N01_NORADRENALINE", gain_modifier: 3.0 }
+      - { path_id: "ANGER_DA", stimulus_type: "aggression", target_receptor: "ESC_N02_DOPAMINE", gain_modifier: 3.0 }
+      - { path_id: "ANGER_OXT", stimulus_type: "aggression", target_receptor: "ESC_H04_OXYTOCIN", gain_modifier: -2.5 }
+      - { path_id: "TERRITORIAL_NE", stimulus_type: "territorial_threat", target_receptor: "ESC_N01_NORADRENALINE", gain_modifier: 3.0 }
+      - { path_id: "TERRITORIAL_DA", stimulus_type: "territorial_threat", target_receptor: "ESC_N02_DOPAMINE", gain_modifier: 3.0 }
+      - { path_id: "TERRITORIAL_OXT", stimulus_type: "territorial_threat", target_receptor: "ESC_H04_OXYTOCIN", gain_modifier: -2.5 }
+      # Sadness = loss: reward and mood signals fall.
+      - { path_id: "LOSS_DA", stimulus_type: "defeat_loss", target_receptor: "ESC_N02_DOPAMINE", gain_modifier: -3.0 }
+      - { path_id: "LOSS_END", stimulus_type: "defeat_loss", target_receptor: "ESC_N04_ENDORPHIN", gain_modifier: -4.0 }
+      - { path_id: "ISOLATION_DA", stimulus_type: "isolation", target_receptor: "ESC_N02_DOPAMINE", gain_modifier: -3.0 }
+      - { path_id: "ISOLATION_END", stimulus_type: "isolation", target_receptor: "ESC_N04_ENDORPHIN", gain_modifier: -4.0 }
+      - { path_id: "FAILURE_DA", stimulus_type: "failure_event", target_receptor: "ESC_N02_DOPAMINE", gain_modifier: -3.0 }
+      - { path_id: "FAILURE_END", stimulus_type: "failure_event", target_receptor: "ESC_N04_ENDORPHIN", gain_modifier: -4.0 }
+      # Joy = warm reward: mood, affiliation and endogenous opioids rise.
+      - { path_id: "GRATITUDE_5HT", stimulus_type: "gratitude", target_receptor: "ESC_N03_SEROTONIN", gain_modifier: 1.0 }
+      - { path_id: "GRATITUDE_OXT", stimulus_type: "gratitude", target_receptor: "ESC_H04_OXYTOCIN", gain_modifier: 0.5 }
+      - { path_id: "LAUGHTER_END", stimulus_type: "laughter", target_receptor: "ESC_N04_ENDORPHIN", gain_modifier: 2.0 }
+      - { path_id: "LAUGHTER_OXT", stimulus_type: "laughter", target_receptor: "ESC_H04_OXYTOCIN", gain_modifier: 0.5 }
+      - { path_id: "LAUGHTER_DA", stimulus_type: "laughter", target_receptor: "ESC_N02_DOPAMINE", gain_modifier: 1.0 }
+
+# ============================================================
+# End of Unified Configuration
+# ============================================================

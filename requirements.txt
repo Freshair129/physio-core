@@ -1,0 +1,5 @@
+PyYAML>=6.0
+numpy>=2.0
+
+# tests
+pytest>=8

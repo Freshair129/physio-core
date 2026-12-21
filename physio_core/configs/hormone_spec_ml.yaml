@@ -1,0 +1,727 @@
+# ============================================================
+
+# Hormone Specification (Machine Learning)
+
+# version: 8.1.0-R1
+
+# Status: GKS Standardized
+
+# ============================================================
+
+
+
+schema: PhysioCore-Hormone-Spec-v1
+
+version: 8.1.0-R1
+
+last_sync: "2026-01-03"
+
+system_id: "Endocrine & Neurochemical System"
+
+
+
+global_settings:
+
+  time_step_unit: "seconds"
+
+  default_homeostasis_threshold: 0.15
+
+  global_exhaustion_threshold: 0.05
+
+  recovery_multiplier_during_sleep: 2.5
+
+  calibration:
+
+    sensor_sensitivity: 0.98
+
+    refresh_rate: "30Hz"
+
+    anomaly_detection: "3_sigma_rule"
+
+
+
+chemical_specs:
+
+  # =========================================================
+
+  # 1. HORMONES (ESC_Hxx)
+
+  # Systemic regulation, slower decay, glandular origin
+
+  # =========================================================
+
+
+
+  # --- Adrenal & Stress Hormones ---
+
+  ESC_H01_ADRENALINE:
+
+    id: "AD"
+
+    name: "Adrenaline"
+
+    type: "Hormone"
+    baseline: 10.0
+
+    unit: "pg/mL"
+
+    physical: { half_life_sec: 180, mol_weight: 183.2 }
+
+    inventory: { max_capacity: 1500.0, refill_rate_base: 1.2 }
+
+    secretion: { type: "Explosive", max_output_dt: 25.0, latency_sec: 2, surge: true }
+
+    ranges: { min: 10.0, max: 100.0, critical: 400.0 }
+
+    stimulus_mapping:
+
+      acute_threat: 1.0        # (STM-001)
+
+      safety_signal: -0.8      # (STM-002)
+
+      deep_breathing: -0.5     # (STM-003)
+
+      panic_event: 0.9         # (STM-004)
+
+      high_arousal: 0.5        # (STM-005)
+
+
+
+  ESC_H02_CORTISOL:
+
+    id: "COR"
+
+    name: "Cortisol"
+    baseline: 5.0
+
+    type: "Hormone"
+
+    unit: "ug/dL"
+
+    physical: { half_life_sec: 3600, circadian_dependency: true }
+
+    inventory: { max_capacity: 5000.0, refill_rate_base: 0.4 }
+
+    secretion: { type: "Pulsatile", max_output_dt: 5.0, latency_sec: 300 }
+
+    ranges: { morning_min: 5.0, morning_max: 23.0, night_max: 5.0, critical: 40.0 }
+
+    stimulus_mapping:
+
+      chronic_stress: 0.9      # (STM-006)
+
+      successful_resolution: -0.6 # (STM-007)
+
+      uncertainty: 0.7         # (STM-008)
+
+      meditation: -0.4         # (STM-009)
+
+
+
+  ESC_H03_ALDOSTERONE:
+
+    id: "ALD"
+
+    name: "Aldosterone"
+
+    type: "Hormone"
+
+    unit: "ng/dL"
+
+    physical: { half_life_sec: 1200 }
+
+    inventory: { max_capacity: 800.0, refill_rate_base: 0.2 }
+
+    secretion: { type: "Steady", max_output_dt: 2.0, latency_sec: 600 }
+
+    ranges: { min: 3.0, max: 16.0, critical: 30.0 }
+
+    stimulus_mapping:
+
+      dehydration: 1.0         # (STM-013)
+
+      high_salt_intake: -0.5   # (STM-014)
+
+
+
+  # --- Social & Reproductive Hormones ---
+
+  ESC_H04_OXYTOCIN:
+
+    id: "OXT"
+
+    name: "Oxytocin"
+    baseline: 2.0
+
+    type: "Hormone"
+
+    unit: "pg/mL"
+
+    physical: { half_life_sec: 300 }
+
+    inventory: { max_capacity: 2000.0, refill_rate_base: 0.3 }
+
+    secretion: { type: "Modulated", max_output_dt: 8.0, latency_sec: 15, surge: true }
+
+    ranges: { min: 1.0, max: 10.0, critical: 15.0 }
+
+    stimulus_mapping:
+
+      physical_touch: 1.0      # (STM-029)
+
+      betrayal_event: -1.0     # (STM-030)
+
+      trust_event: 0.9         # (STM-031)
+
+      social_distance: -0.4    # (STM-032)
+
+
+
+  ESC_H05_VASOPRESSIN:
+
+    id: "AVP"
+
+    name: "Vasopressin"
+
+    type: "Hormone"
+
+    unit: "pg/mL"
+
+    physical: { half_life_sec: 420 }
+
+    inventory: { max_capacity: 1500.0, refill_rate_base: 0.25 }
+
+    secretion: { type: "Steady", max_output_dt: 4.0, latency_sec: 30, surge: true }
+
+    ranges: { min: 1.0, max: 5.0, critical: 10.0 }
+
+    stimulus_mapping:
+
+      protection_instinct: 0.9 # (STM-033)
+
+      vulnerability: -0.5      # (STM-034)
+
+      territorial_threat: 0.7  # (STM-035)
+
+
+
+  ESC_H06_TESTOSTERONE:
+
+    id: "TES"
+
+    name: "Testosterone"
+
+    type: "Hormone"
+
+    unit: "ng/dL"
+
+    physical: { half_life_sec: 7200 }
+
+    inventory: { max_capacity: 6000.0, refill_rate_base: 0.1 }
+
+    secretion: { type: "Tonic", max_output_dt: 2.0, latency_sec: 1800 }
+
+    ranges: { min: 300.0, max: 1000.0, critical: 1500.0 }
+
+    stimulus_mapping:
+
+      competition_win: 0.9     # (STM-036)
+
+      defeat_loss: -0.7        # (STM-037)
+
+      dominance_display: 0.8   # (STM-038)
+
+      submission: -0.6         # (STM-039)
+
+
+
+  ESC_H07_ESTROGEN:
+
+    id: "EST"
+
+    name: "Estrogen"
+
+    type: "Hormone"
+
+    unit: "pg/mL"
+
+    physical: { half_life_sec: 7200 }
+
+    inventory: { max_capacity: 5000.0, refill_rate_base: 0.1 }
+
+    secretion: { type: "Cyclic", max_output_dt: 2.0, latency_sec: 1800 }
+
+    ranges: { min: 15.0, max: 350.0, critical: 500.0 }
+
+    stimulus_mapping:
+
+      nurturing_behavior: 0.6  # (STM-040)
+
+      high_stress_prolonged: -0.4 # (STM-041)
+
+
+
+  ESC_H08_PROGESTERONE:
+
+    id: "PRO"
+
+    name: "Progesterone"
+
+    type: "Hormone"
+
+    unit: "ng/mL"
+
+    physical: { half_life_sec: 5400 }
+
+    inventory: { max_capacity: 4000.0, refill_rate_base: 0.1 }
+
+    secretion: { type: "Cyclic", max_output_dt: 1.5, latency_sec: 1800 }
+
+    ranges: { min: 0.1, max: 25.0, critical: 40.0 }
+
+    stimulus_mapping:
+
+      calmness_need: 0.4       # (STM-042)
+
+      inflammation: -0.3       # (STM-043)
+
+
+
+  # --- Metabolic Hormones ---
+
+  ESC_H09_INSULIN:
+
+    id: "INS"
+
+    name: "Insulin"
+
+    type: "Hormone"
+
+    unit: "uIU/mL"
+
+    physical: { half_life_sec: 300 }
+
+    inventory: { max_capacity: 3500.0, refill_rate_base: 0.6 }
+
+    secretion: { type: "Reactive", max_output_dt: 15.0, latency_sec: 600 }
+
+    ranges: { min: 2.0, max: 20.0, critical: 100.0 }
+
+    stimulus_mapping:
+
+      glucose_intake: 1.0      # (STM-044)
+
+      fasting: -0.8            # (STM-045)
+
+      physical_activity: -0.4  # (STM-046)
+
+
+
+  ESC_H10_GLUCAGON:
+
+    id: "GLU"
+
+    name: "Glucagon"
+
+    type: "Hormone"
+
+    unit: "pg/mL"
+
+    physical: { half_life_sec: 240 }
+
+    inventory: { max_capacity: 2000.0, refill_rate_base: 0.4 }
+
+    secretion: { type: "Reactive", max_output_dt: 10.0, latency_sec: 600 }
+
+    ranges: { min: 50.0, max: 100.0, critical: 200.0 }
+
+    stimulus_mapping:
+
+      fasting_state: 0.9       # (STM-047)
+
+      sugar_spike: -0.9        # (STM-048)
+
+      hypoglycemia: 1.0        # (STM-049)
+
+
+
+  ESC_H11_LEPTIN:
+
+    id: "LEP"
+
+    name: "Leptin"
+
+    type: "Hormone"
+
+    unit: "ng/mL"
+
+    physical: { half_life_sec: 14400 }
+
+    inventory: { max_capacity: 5000.0, refill_rate_base: 0.05 }
+
+    secretion: { type: "Steady", max_output_dt: 1.0, latency_sec: 3600 }
+
+    ranges: { min: 4.0, max: 25.0, critical: 50.0 }
+
+    stimulus_mapping:
+
+      satiety_fullness: 0.9    # (STM-050)
+
+      starvation: -0.8         # (STM-051)
+
+      fat_storage_high: 0.8    # (STM-052)
+
+
+
+  ESC_H12_GHRELIN:
+
+    id: "GHR"
+
+    name: "Ghrelin"
+
+    type: "Hormone"
+
+    unit: "pg/mL"
+
+    physical: { half_life_sec: 1800 }
+
+    inventory: { max_capacity: 2000.0, refill_rate_base: 0.3 }
+
+    secretion: { type: "Periodic", max_output_dt: 8.0, latency_sec: 900 }
+
+    ranges: { min: 500.0, max: 2000.0, critical: 3000.0 }
+
+    stimulus_mapping:
+
+      empty_stomach: 1.0       # (STM-053)
+
+      post_meal: -1.0          # (STM-054)
+
+      food_visuals: 0.4        # (STM-055)
+
+
+
+  ESC_H13_THYROXINE:
+
+    id: "T4"
+
+    name: "Thyroxine"
+
+    type: "Hormone"
+
+    unit: "ug/dL"
+
+    physical: { half_life_sec: 604800 }
+
+    inventory: { max_capacity: 8000.0, refill_rate_base: 0.02 }
+
+    secretion: { type: "Stable", max_output_dt: 0.5, latency_sec: 43200 }
+
+    ranges: { min: 4.5, max: 12.0, critical: 20.0 }
+
+    stimulus_mapping:
+
+      cold_adaptation: 0.5     # (STM-056)
+
+      prolonged_sedentary: -0.2 # (STM-057)
+
+
+
+  # --- Sleep & Growth Hormones ---
+
+  ESC_H14_MELATONIN:
+
+    id: "MEL"
+
+    name: "Melatonin"
+
+    type: "Hormone"
+
+    unit: "pg/mL"
+
+    physical: { half_life_sec: 2400, light_sensitive: true }
+
+    inventory: { max_capacity: 2000.0, refill_rate_base: 0.4 }
+
+    secretion: { type: "Light_Sensitive", max_output_dt: 12.0, latency_sec: 1800 }
+
+    ranges: { day_max: 10.0, night_min: 60.0, night_max: 200.0, critical: 500.0 }
+
+    stimulus_mapping:
+
+      darkness: 1.0            # (STM-058)
+
+      blue_light_exposure: -1.0 # (STM-059)
+
+      morning_sun: -0.8        # (STM-060)
+
+
+
+  ESC_H15_GROWTH_HORMONE:
+
+    id: "GH"
+
+    name: "Growth_Hormone"
+
+    type: "Hormone"
+
+    unit: "ng/mL"
+
+    physical: { half_life_sec: 1200 }
+
+    inventory: { max_capacity: 3000.0, refill_rate_base: 0.2 }
+
+    secretion: { type: "Sleep_Burst", max_output_dt: 20.0, latency_sec: 3600 }
+
+    ranges: { min: 0.1, max: 10.0, critical: 30.0 }
+
+    stimulus_mapping:
+
+      deep_sleep_n3: 1.0       # (STM-061)
+
+      sugar_intake: -0.6       # (STM-062)
+
+      intense_exercise: 0.6    # (STM-063)
+
+
+
+  ESC_H16_PROLACTIN:
+
+    id: "PRL"
+
+    name: "Prolactin"
+
+    type: "Hormone"
+
+    unit: "ng/mL"
+
+    physical: { half_life_sec: 3000 }
+
+    inventory: { max_capacity: 1500.0, refill_rate_base: 0.15 }
+
+    secretion: { type: "Modulated", max_output_dt: 5.0, latency_sec: 1200 }
+
+    ranges: { min: 4.0, max: 23.0, critical: 100.0 }
+
+    stimulus_mapping:
+
+      stress_relief_post_orgasm: 0.8 # (STM-064)
+
+
+
+  # =========================================================
+
+  # 2. NEUROTRANSMITTERS (ESC_Nxx)
+
+  # Synaptic, Modulation, Fast-acting, Behavior Drivers
+
+  # =========================================================
+
+
+
+  ESC_N01_NORADRENALINE:
+
+    id: "NA"
+
+    name: "Noradrenaline"
+
+    type: "Neurotransmitter"
+
+    unit: "pg/mL"
+
+    physical: { half_life_sec: 150, mol_weight: 169.1 }
+
+    inventory: { max_capacity: 1200.0, refill_rate_base: 1.0 }
+
+    secretion: { type: "Explosive", max_output_dt: 20.0, latency_sec: 1, surge: true }
+
+    ranges: { min: 15.0, max: 80.0, critical: 200.0 }
+
+    stimulus_mapping:
+
+      acute_threat: 0.8        # sympathetic NE rises with adrenaline under threat
+      panic_event: 0.8
+      focus_demand: 0.8        # (STM-010)
+
+      sensory_overload: 0.7    # (STM-011)
+
+      relaxation_technique: -0.7 # (STM-012)
+
+
+
+  ESC_N02_DOPAMINE:
+
+    id: "DA"
+
+    name: "Dopamine"
+    baseline: 5.0
+
+    type: "Neurotransmitter"
+
+    unit: "pg/mL"
+
+    physical: { half_life_sec: 120, bbb_cross: false }
+
+    inventory: { max_capacity: 3000.0, refill_rate_base: 0.8 }
+
+    secretion: { type: "Vesicular", max_output_dt: 15.0, latency_sec: 0.5, surge: true }
+
+    ranges: { min: 0.0, max: 30.0, critical: 100.0 }
+
+    stimulus_mapping:
+
+      achievement: 1.0         # (STM-015)
+
+      failure_event: -0.6      # (STM-016)
+
+      novelty: 0.8             # (STM-017)
+
+      boredom: -0.4            # (STM-018)
+
+      dopamine_surge: 1.0      # (STM-065) Self-reference
+
+
+
+  ESC_N03_SEROTONIN:
+
+    id: "5HT"
+
+    name: "Serotonin"
+    baseline: 101.0
+
+    type: "Neurotransmitter"
+
+    unit: "ng/mL"
+
+    physical: { half_life_sec: 300 }
+
+    inventory: { max_capacity: 4000.0, refill_rate_base: 0.5 }
+
+    secretion: { type: "Steady", max_output_dt: 10.0, latency_sec: 5 }
+
+    ranges: { min: 101.0, max: 283.0, critical: 500.0 }
+
+    stimulus_mapping:
+
+      social_status: 0.9       # (STM-019)
+
+      isolation: -0.7          # (STM-020)
+
+      gratitude: 0.8           # (STM-021)
+
+      aggression: -0.5         # (STM-022)
+
+
+
+  ESC_N04_ENDORPHIN:
+
+    id: "END"
+
+    name: "Endorphin"
+
+    type: "Neurotransmitter"
+
+    unit: "pg/mL"
+
+    physical: { half_life_sec: 600 }
+
+    inventory: { max_capacity: 1000.0, refill_rate_base: 0.1 }
+
+    secretion: { type: "Threshold_Burst", max_output_dt: 30.0, latency_sec: 10, surge: true }
+
+    ranges: { min: 0.0, max: 10.0, critical: 50.0 }
+
+    stimulus_mapping:
+
+      physical_pain: 1.0       # (STM-023)
+
+      relief_signal: -0.3      # (STM-024)
+
+      extreme_exercise: 0.9    # (STM-025)
+
+      laughter: 0.4            # (STM-026)
+
+
+
+  ESC_N05_GABA:
+
+    id: "GABA"
+
+    name: "GABA"
+
+    type: "Neurotransmitter"
+
+    unit: "pmol/mL"
+
+    physical: { half_life_sec: 180 }
+
+    inventory: { max_capacity: 2500.0, refill_rate_base: 0.7 }
+
+    secretion: { type: "Inhibitory", max_output_dt: 12.0, latency_sec: 1 }
+
+    ranges: { min: 20.0, max: 50.0, critical: 100.0 }
+
+    stimulus_mapping:
+
+      relaxation: 0.8          # (STM-027)
+
+      stimulant_intake: -0.9   # (STM-028)
+
+      safety_signal: 0.7       # (STM-002)
+
+
+
+  ESC_N06_ADENOSINE:
+
+    id: "ADE"
+
+    name: "Adenosine"
+
+    type: "Neurotransmitter"
+
+    unit: "umol/L"
+
+    physical: { half_life_sec: 60 }
+
+    inventory: { max_capacity: 4000.0, refill_rate_base: 0.01 }
+
+    secretion: { type: "Activity_Accumulation", max_output_dt: 5.0, latency_sec: 0 }
+
+    ranges: { basal: 1.0, critical_pressure: 2.5 }
+
+    stimulus_mapping:
+
+      mental_fatigue: 0.9      # (STM-066)
+
+      caffeine_intake: -0.9    # (STM-067)
+
+      prolonged_wakefulness: 1.0 # (STM-068)
+
+
+
+  ESC_N07_HISTAMINE:
+
+    id: "HIS"
+
+    name: "Histamine"
+
+    type: "Neurotransmitter"
+
+    unit: "ng/mL"
+
+    physical: { half_life_sec: 120 }
+
+    inventory: { max_capacity: 1200.0, refill_rate_base: 0.5 }
+
+    secretion: { type: "Immune_Reactive", max_output_dt: 40.0, latency_sec: 5 }
+
+    ranges: { min: 0.3, max: 1.0, critical: 10.0 }
+
+    stimulus_mapping:
+
+      allergen_exposure: 1.0   # (STM-069)
+
+      antihistamine_use: -1.0  # (STM-070)
+
+      local_inflammation: 0.8  # (STM-071)
+
