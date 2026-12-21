@@ -1,31 +1,52 @@
-# PhysioCore
+# physio-core
 
-PhysioCore simulates a body for a software agent: glands release hormones into a
-blood compartment, hormones bind receptors, and the receptor signals drive an
-autonomic layer and vital signs (heart rate, breathing, blood pressure). You send it
-a stimulus such as `acute_threat` and read back hormone levels and vitals that rise,
-peak and recover over simulated time.
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+![Python 3.13+](https://img.shields.io/badge/python-3.13%2B-blue.svg)
+![Status: pre-release](https://img.shields.io/badge/status-pre--release-orange.svg)
 
-**This is an engineering simulation, not a medical model.** Parameter values are a mix
-of textbook ranges and hand-tuned design choices; nothing here is validated against
-clinical data, and it must not be used for diagnosis, treatment or any health decision.
+A small, dependency-light **physiology engine for software agents**. Glands release
+hormones into a blood compartment, hormones bind receptors, and the receptor signals
+drive an autonomic layer and vital signs (heart rate, breathing, blood pressure).
+You send a stimulus such as `acute_threat` and read back hormone levels and vitals
+that rise, peak and recover over simulated time.
 
-## Status
+Use it when you want an AI agent, game character or virtual companion to carry
+internal state that has **inertia and history** (stress that lingers, calm that takes
+time to return) rather than a mood label that flips instantly.
 
-Pre-release. Licensed under the Apache License 2.0 (see `LICENSE`).
+> **This is an engineering simulation, not a medical model.** Parameter values are a
+> mix of textbook ranges and hand-tuned design choices. Nothing here is validated
+> against clinical data, and it must not be used for diagnosis, treatment or any
+> health decision.
+
+## Features
+
+- **Endocrine layer**: glands, an HPA stress axis and circadian set-points
+  (cortisol follows the local hour).
+- **Blood layer**: plasma concentrations with half-life decay and simple hemodynamics.
+- **Receptors**: binding and plasticity, so repeated exposure changes sensitivity.
+- **Fast reflexes**: short surges that act before the slower hormone cascade.
+- **Autonomic and vitals**: sympathetic/parasympathetic balance, vagal tone, heart
+  rate, breathing, blood pressure.
+- **Persistent state**: saved after every tick and restored at start.
+- **Optional pub/sub bus**: drive it with messages instead of direct calls.
+- **Offline and easy to test**: runs with only PyYAML and numpy,
+  no network, no LLM.
 
 ## Install
 
-Python 3.13 or newer.
+Requires Python 3.13 or newer. The package is not on PyPI yet, so install from source:
 
 ```bash
+git clone https://github.com/Freshair129/physio-core.git
+cd physio-core
 pip install -e ".[dev]"
 ```
 
 Runtime dependencies are PyYAML and numpy. `requirements.txt` lists the same packages
 for use without the project file.
 
-## Example
+## Quick start
 
 ```python
 import tempfile
@@ -40,21 +61,45 @@ print("heart rate", rest["vitals"]["bpm"], "->", after["vitals"]["bpm"], "bpm")
 print("blood pressure", after["vitals"]["bp"])
 ```
 
-PhysioCore is silent by default. To see startup and bus messages, enable the
-`physio_core` logger: `logging.basicConfig(level=logging.INFO)`.
+In this run adrenaline rises from 10.0 to about 15.4 pg/mL and the heart rate from
+about 72 to about 105 bpm. Cortisol has barely moved after five seconds: it follows a
+slower cascade and peaks tens of minutes later. Cortisol's resting value depends on
+the local hour, because it follows a circadian set-point, so your exact numbers will
+differ.
 
-Adrenaline rises from 10.0 to about 15.4 pg/mL and the heart rate from about 72 to
-about 105 bpm. Cortisol has barely moved after five seconds: it follows a slower
-cascade and peaks tens of minutes later. Cortisol's resting value depends on the local
-hour, because it follows a circadian set-point.
+PhysioCore is silent by default. To see startup and bus messages, enable the
+`physio_core` logger:
+
+```python
+import logging
+logging.basicConfig(level=logging.INFO)
+```
+
+### How `step_turn` works
 
 `step_turn(chunks, zeitgebers, gap_sec)` first lets the body recover over `gap_sec`
-seconds with no stimulus, then applies each chunk as an event. A chunk is a dict of
-`{trigger: intensity}` with intensity from 0 to 1. The triggers are the
-`stimulus_mapping` keys in `physio_core/configs/hormone_spec_ml.yaml`
-(`PhysioCore.stimulus_map` lists them at runtime). The result has `blood` (plasma
-level per hormone), `vitals`, `autonomic`, `signals` (receptor signals), `binding` and
-`regulation`.
+seconds with no stimulus, then applies each chunk as an event.
+
+| Argument | Meaning |
+| --- | --- |
+| `chunks` | List of dicts of `{trigger: intensity}`, intensity from 0 to 1. |
+| `zeitgebers` | Time cues that shape the circadian state, for example `{"active": 0.5}`. |
+| `gap_sec` | Seconds of rest simulated before the chunks are applied. |
+
+The valid triggers are the `stimulus_mapping` keys in
+`physio_core/configs/hormone_spec_ml.yaml`; `PhysioCore.stimulus_map` lists them at
+runtime. The result is a dict with `blood` (plasma level per hormone), `vitals`,
+`autonomic`, `signals` (receptor signals), `binding` and `regulation`.
+
+## How it fits together
+
+```text
+stimulus ──> reflex ─────────────┐
+   │                             v
+   └──> endocrine ──> blood ──> receptors ──> autonomic ──> vitals
+        (glands, HPA,  (transport,  (binding,    (sympathetic /   (bpm, breathing,
+         circadian)     half-life)   plasticity)  parasympathetic)  blood pressure)
+```
 
 ## State on disk
 
@@ -63,7 +108,7 @@ PhysioCore saves its state after every emitted tick to
 start. Pass `base_path` to choose where; without it the folder is created next to the
 package. The file is git-ignored.
 
-## Using a bus
+## Driving it with a bus
 
 PhysioCore can also be driven by publish/subscribe messages. Pass any object with
 `subscribe(channel, callback, system_id=None)` and
@@ -80,7 +125,7 @@ bus.publish(BUS_PHYSICAL, {"event_type": "STIMULUS_PERCEIVED",
                            "stimulus_chunks": [{"physio_signal": {"acute_threat": 0.8}}]})
 ```
 
-## Layout
+## Project layout
 
 | Path | Contents |
 | --- | --- |
@@ -95,6 +140,13 @@ bus.publish(BUS_PHYSICAL, {"event_type": "STIMULUS_PERCEIVED",
 | `physio_core/schema/`, `contract/`, `validation/` | Payload schemas and coherence rules |
 | `physio_core/bus.py` | `LocalBus` and the channel name |
 
+## Limitations
+
+- Not clinically validated; see the notice at the top.
+- Pre-release: the public API (`step_turn`, payload shapes) may change before 1.0.
+- Tuned for conversational and game-like time scales, not for precise physiology.
+- Requires Python 3.13 or newer.
+
 ## Tests
 
 ```bash
@@ -102,3 +154,12 @@ python -m pytest
 ```
 
 The suite runs offline.
+
+## Contributing
+
+Issues and pull requests are welcome. For a change to behaviour or parameters, please
+describe the intent and add or update a test that shows it.
+
+## License
+
+Apache License 2.0. See [LICENSE](LICENSE).

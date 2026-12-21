@@ -1,62 +1,41 @@
-# PhysioCore (Biological Engine)
+# physio_core package
 
-**Directory**: `physio_core/`  
-**Purpose**: Authority for the biological simulation and endocrine loops.  
-**Version**: 2.4.3 (Independent) | v9.6.4 (Organism Mapping)
+Source for the physiology engine. See the [top-level README](../README.md) for
+installation, usage and limitations.
 
----
+**Version**: 2.4.3 (pre-release)
 
-## 📋 Overview
+## Overview
 
-**PhysioCore** is the biological substrate of the simulated organism. It simulates the human endocrine system, blood circulation, and autonomic nervous system to provide a continuous, time-dilated state that grounds all higher cognition.
+`PhysioCore` simulates an endocrine system, blood circulation and an autonomic
+nervous system, and produces a continuous, time-aware state that other components
+can read. It is an engineering simulation, not a medical model.
 
----
+## Structure
 
-## 🧬 Anatomical Structure
+Logic lives in `logic/`, one folder per layer:
 
-PhysioCore is built using a rigid, biological hierarchy in the `logic/` directory:
+| Layer | Role |
+| --- | --- |
+| [endocrine](logic/endocrine/) | Glands (HPA axis, circadian control) and hormone secretion such as cortisol, adrenaline, oxytocin |
+| [blood](logic/blood/) | Hormone transport, plasma concentration, half-life decay |
+| [receptor](logic/receptor/) | Target-tissue binding and the resulting effect |
+| [reflex](logic/reflex/) | Fast, pre-cognitive responses to stimuli |
+| [autonomic](logic/autonomic/) | Sympathetic and parasympathetic balance (vagal tone) |
+| [vitals](logic/vitals/) | Heart rate, respiration, blood pressure |
 
-### 1. [Endocrine](logic/endocrine/)
+## Other files
 
-Manages glands (HPA Axis, Circadian) and hormone secretion (Cortisol, Adrenaline, Oxytocin).
+- `physio_core.py`: the `PhysioCore` class and its main loop.
+- `bus.py`: `LocalBus`, a small in-process publish/subscribe bus.
+- `configs/`: hormone specification, basal levels and decay constants.
+- `contract/`, `schema/`, `validation/`: payload contract, JSON schemas and
+  coherence rules.
+- `tests/`: the offline test suite.
 
-### 2. [Blood](logic/blood/)
+## Design rules
 
-Simulates hormone transport, concentration in plasma, and metabolic decay (half-life models).
-
-### 3. [Receptor](logic/receptor/)
-
-Calculates target-tissue binding and the resulting physiological effect.
-
-### 4. [Reflex](logic/reflex/)
-
-Fast, pre-cognitive responses to stimuli.
-
-### 5. [Autonomic](logic/autonomic/)
-
-Manages the Sympathetic vs Parasympathetic balance (Vagus Tone).
-
-### 6. [Vitals](logic/vitals/)
-
-Calculates Heart Rate (BPM) and Respiration (RPM).
-
----
-
-## 📂 System Files
-
-- **`physio_core.py`**: The System Authority and main orchestration loop.
-- **`configs/`**: Hormone specs, basal levels, and decay constants.
-- **`contract/`**: Formal interface for state extraction.
-- **`validation/`**: Scripts to ensure biological stability (no infinite loops or hormone death).
-
----
-
-## 📐 Governance
-
-- **Pillar of Embodied Existentialism**: No response is generated without first perturbing PhysioCore state.
-- **Structural Lock**: Logic is strictly kept in the `logic/` directory to prevent architectural drift.
-- **Independence**: PhysioCore has no awareness of memory or persona; it reflects pure physiology.
-
----
-
-*Life begins with a heartbeat.*
+- **Layering**: logic stays in `logic/`, one layer per folder, to keep the
+  dependencies between layers explicit.
+- **Independence**: the engine knows nothing about memory, language or personas. It
+  reflects physiology only, and callers decide what a state means.
