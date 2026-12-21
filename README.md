@@ -35,7 +35,13 @@ time to return) rather than a mood label that flips instantly.
 
 ## Install
 
-Requires Python 3.13 or newer. The package is not on PyPI yet, so install from source:
+Requires Python 3.13 or newer.
+
+```bash
+pip install physio-core
+```
+
+To work on the code, install from source with the test tools:
 
 ```bash
 git clone https://github.com/Freshair129/physio-core.git
