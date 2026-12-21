@@ -1,4 +1,4 @@
-# physio-core
+# physiocore-engine
 
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 ![Python 3.13+](https://img.shields.io/badge/python-3.13%2B-blue.svg)
@@ -38,8 +38,10 @@ time to return) rather than a mood label that flips instantly.
 Requires Python 3.13 or newer.
 
 ```bash
-pip install physio-core
+pip install physiocore-engine
 ```
+
+The package installs as `physiocore-engine` and is imported as `physio_core`.
 
 To work on the code, install from source with the test tools:
 

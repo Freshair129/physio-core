@@ -20,7 +20,7 @@ body:
   - type: input
     id: version
     attributes:
-      label: physio-core version
+      label: physiocore-engine version
       placeholder: "2.4.3"
     validations:
       required: true
