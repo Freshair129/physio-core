@@ -3,7 +3,7 @@
 Source for the physiology engine. See the [top-level README](../README.md) for
 installation, usage and limitations.
 
-**Version**: 2.4.3 (pre-release)
+**Version**: 2.4.4 (pre-release)
 
 ## Overview
 

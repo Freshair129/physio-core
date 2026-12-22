@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "physiocore-engine"
-version = "2.4.3"
+version = "2.4.4"
 description = "Engineering simulation of an endocrine, blood, receptor, autonomic and vitals layer for embodied software agents. Not a medical model."
 readme = "README.md"
 requires-python = ">=3.13"

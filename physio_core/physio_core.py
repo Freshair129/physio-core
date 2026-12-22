@@ -1,5 +1,5 @@
 """
-PhysioCore (Independent Version: 2.4.3)
+PhysioCore (Independent Version: 2.4.4)
 
 Role:
 - Orchestrate full physiological loop
