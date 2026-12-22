@@ -99,6 +99,12 @@ The valid triggers are the `stimulus_mapping` keys in
 runtime. The result is a dict with `blood` (plasma level per hormone), `vitals`,
 `autonomic`, `signals` (receptor signals), `binding` and `regulation`.
 
+A stimulus is one event: its fast surge fires when it first appears or grows, not on
+every tick. The chunks of one `step_turn` call share a single reaction latency, so
+splitting a message into more chunks does not make it stronger. If you call
+`step(stimuli, zeitgebers, dt)` yourself, a stimulus that stays present across calls
+surges once; call with `{}` before the next separate event.
+
 ## How it fits together
 
 ```text

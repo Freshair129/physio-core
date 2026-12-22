@@ -81,28 +81,42 @@ class EndocrineGland:
             "adaptation": 1.0,
             "drive": 0.0,
             "last_flux_pg": 0.0,
-            "basal_rate_pg_sec": 0.0 # Set during calibration
+            "basal_rate_pg_sec": 0.0, # Set during calibration
+            "held_input": 0.0 # stimulus already present on the previous tick
         }
 
     def trigger_nerve_surge(self, state: dict, stimulus_intensity: float) -> tuple[float, dict]:
-        """Immediate hormone release for strong stimulus (Acute response)."""
+        """Immediate hormone release at the ONSET of a strong stimulus (acute response).
+
+        The surge belongs to the event, not to the tick: while a stimulus stays
+        present only an increase in its intensity releases more, so sampling the same
+        event more often does not release more hormone.
+        """
+        held = float(state.get("held_input", 0.0))
+        new_state = state.copy()
+        new_state["held_input"] = max(0.0, stimulus_intensity)
+        rise = stimulus_intensity - held
+        if rise <= 0.0:
+            return 0.0, new_state
+
         if self.surge_mode == "graded":
             if not self.surge_enabled or stimulus_intensity <= 0.05:
-                return 0.0, state
-            surge_fraction = self.surge_fraction * stimulus_intensity ** 2
+                return 0.0, new_state
+            already = held if held > 0.05 else 0.0
+            surge_fraction = self.surge_fraction * (stimulus_intensity ** 2 - already ** 2)
         else:
-            if stimulus_intensity < 0.8:
-                return 0.0, state
+            if stimulus_intensity < 0.8 or held >= 0.8:
+                return 0.0, new_state
             surge_fraction = 0.40 * stimulus_intensity
+            rise = stimulus_intensity
 
-        new_state = state.copy()
         potential_pg = new_state["inventory"] * surge_fraction
         released_pg = potential_pg * new_state["adaptation"]
         released_pg = min(released_pg, new_state["inventory"])
 
         new_state["inventory"] -= released_pg
-        new_state["drive"] = min(self.drive_cap, new_state["drive"] + stimulus_intensity * 5.0)
-        new_state["adaptation"] = max(ADAPTATION_MIN, new_state["adaptation"] - stimulus_intensity * 0.15)
+        new_state["drive"] = min(self.drive_cap, new_state["drive"] + rise * 5.0)
+        new_state["adaptation"] = max(ADAPTATION_MIN, new_state["adaptation"] - rise * 0.15)
         new_state["last_flux_pg"] = released_pg
 
         return released_pg, new_state

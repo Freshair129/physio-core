@@ -78,6 +78,11 @@ class EndocrineController:
             "gland_state": self.states
         }
 
+    def release_held(self):
+        """End the current event: the next stimulus counts as a new onset."""
+        for state in self.states.values():
+            state["held_input"] = 0.0
+
     def get_gland_state(self, hormone_id: str) -> dict:
         return self.states.get(hormone_id, {}).copy()
 

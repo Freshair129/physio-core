@@ -300,7 +300,6 @@ class PhysioCore:
         max_steps = int(cfg.get("max_substeps", 240))
         step_sec = float(cfg.get("substep_sec", 30.0))
         latency = float(self.config.get("global", {}).get("reaction_latency_sec", 5.0))
-        min_chunk = float(cfg.get("min_chunk_sec", 1.0))
 
         now = now or datetime.now()
         gap = max(0.0, min(float(gap_sec), max_gap))
@@ -313,7 +312,10 @@ class PhysioCore:
                 self._run_tick({}, zeitgebers, h, t, emit=last, emit_dt=gap if last else None)
 
         chunk_list = [c for c in (chunks if isinstance(chunks, list) else [chunks]) if isinstance(c, dict)] or [{}]
-        slice_dt = max(min_chunk, latency / len(chunk_list))
+        # The chunks are beats of one message: together they last one reaction latency,
+        # however finely the message was split.
+        slice_dt = latency / len(chunk_list)
+        self._end_event()
         out = {}
         for chunk in chunk_list:
             out = self._run_tick(chunk, zeitgebers, slice_dt, now)
@@ -538,6 +540,11 @@ class PhysioCore:
         """Backward-compatible alias of get_snapshot()."""
         return self.get_snapshot()
 
+    def _end_event(self):
+        """Forget which stimuli were present, so the next one surges as a new onset."""
+        self.endocrine.release_held()
+        self.reflex.release_held()
+
     # --------------------------------------------------
     # Gland magnitude calibration
     # --------------------------------------------------
@@ -729,6 +736,7 @@ class PhysioCore:
                 self.hpa.load_state(data["hpa"])
             if data.get("vitals"):
                 self.vitals.load_state(data["vitals"])
+            self._end_event()  # after a restart the next stimulus is a new event
             for h_id, v in (data.get("setpoint_rest") or {}).items():
                 self._setpoint_rest[h_id] = float(v)
             self._last_hemo = data.get("last_hemo") or {}
@@ -815,6 +823,7 @@ class PhysioCore:
                 return
 
             dt = self._compute_reactive_dt()
+            self._end_event()  # every bus message is a new event
             info(
                 f"Signal received: STIMULUS_PERCEIVED "
                 f"({len(signals)} chunk(s), dt={dt:.1f}s real elapsed). Triggering step..."

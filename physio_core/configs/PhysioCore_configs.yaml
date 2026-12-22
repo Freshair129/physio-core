@@ -63,7 +63,7 @@ global:
   # it should.
   # Bumped whenever a change alters hormone magnitudes. Stored on every new
   # episode (state_snapshot.calibration); episodes without it are "pre-calibration".
-  calibration_version: "2026-12-p2cd"
+  calibration_version: "2026-12-p3event"
 
   # surge_mode: graded | legacy. graded: hormones flagged `secretion.surge` in the spec
   # release surge_fraction x intensity^2 of their store from the first non-trivial
@@ -79,7 +79,6 @@ global:
     max_gap_sec: 2592000.0   # 30 days, numeric hygiene only
     substep_sec: 30.0        # recovery sub-step size ...
     max_substeps: 240        # ... but never more than this many per turn
-    min_chunk_sec: 1.0
 
   surge_mode: graded
   surge_fraction: 0.40
@@ -160,7 +159,7 @@ subsystems:
       # Sympathetic Drivers
       ESC_H01_ADRENALINE: { sympathetic: 0.95, parasympathetic: 0.0 }
       ESC_N01_NORADRENALINE: { sympathetic: 0.85, parasympathetic: 0.0 }
-      ESC_H02_CORTISOL: { sympathetic: 0.60, parasympathetic: 0.05 }
+      ESC_H02_CORTISOL: { sympathetic: 0.10, parasympathetic: 0.05 }  # slow, mostly permissive
       ESC_N02_DOPAMINE: { sympathetic: 0.50, parasympathetic: 0.0 }
       ESC_H06_TESTOSTERONE: { sympathetic: 0.40, parasympathetic: 0.0 }
       
@@ -216,7 +215,7 @@ subsystems:
       dynamics:
         # tau_sec: first-order lag of each stage (CRH 3 min, ACTH 10 min, adrenal
         # secretion 5 min), review P1-C. latency_sec is not read in either mode.
-        hypothalamus: { input: { stress_signal: 1.0, uncertainty: 0.6, safety_signal: -0.8 }, gain: 1.0, baseline: 0.1, tau_sec: 180.0 }
+        hypothalamus: { input: { stress_signal: 1.0, acute_threat: 1.0, panic_event: 0.9, uncertainty: 0.6, safety_signal: -0.8 }, gain: 1.0, baseline: 0.1, tau_sec: 180.0 }
         pituitary: { gain: 0.9, latency_sec: 60.0, tau_sec: 600.0 }
         adrenal: { gain: 1.0, latency_sec: 300.0, tau_sec: 300.0 }
       negative_feedback:
