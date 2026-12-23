@@ -1,6 +1,6 @@
 # physiocore-engine
 
-[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](https://github.com/Freshair129/physio-core/blob/main/LICENSE)
 ![Python 3.13+](https://img.shields.io/badge/python-3.13%2B-blue.svg)
 ![Status: pre-release](https://img.shields.io/badge/status-pre--release-orange.svg)
 
@@ -28,10 +28,10 @@ time to return) rather than a mood label that flips instantly.
 - **Fast reflexes**: short surges that act before the slower hormone cascade.
 - **Autonomic and vitals**: sympathetic/parasympathetic balance, vagal tone, heart
   rate, breathing, blood pressure.
-- **Persistent state**: saved after every tick and restored at start.
+- **Persistent state**: with a `base_path`, saved after every tick and restored at start.
 - **Optional pub/sub bus**: drive it with messages instead of direct calls.
-- **Offline and easy to test**: runs with only PyYAML and numpy,
-  no network, no LLM.
+- **Offline and easy to test**: needs only PyYAML, no network,
+  no LLM.
 
 ## Install
 
@@ -51,7 +51,7 @@ cd physio-core
 pip install -e ".[dev]"
 ```
 
-Runtime dependencies are PyYAML and numpy. `requirements.txt` lists the same packages
+The only runtime dependency is PyYAML. `requirements.txt` lists it with the test tools
 for use without the project file.
 
 ## Quick start
@@ -75,8 +75,8 @@ slower cascade and peaks tens of minutes later. Cortisol's resting value depends
 the local hour, because it follows a circadian set-point, so your exact numbers will
 differ.
 
-PhysioCore is silent by default. To see startup and bus messages, enable the
-`physio_core` logger:
+PhysioCore logs only warnings by default (a stimulus it ignored, a state file it could
+not use). To see startup and bus messages too, enable the `physio_core` logger:
 
 ```python
 import logging
@@ -95,8 +95,9 @@ seconds with no stimulus, then applies each chunk as an event.
 | `gap_sec` | Seconds of rest simulated before the chunks are applied. |
 
 The valid triggers are the `stimulus_mapping` keys in
-`physio_core/configs/hormone_spec_ml.yaml`; `PhysioCore.stimulus_map` lists them at
-runtime. The result is a dict with `blood` (plasma level per hormone), `vitals`,
+`physio_core/configs/hormone_spec_ml.yaml` and the stress inputs of the HPA axis;
+`body.known_triggers()` lists them all. An unknown name, or a value that is not a finite
+number, is ignored with a warning; an intensity above 1 counts as 1. The result is a dict with `blood` (plasma level per hormone), `vitals`,
 `autonomic`, `signals` (receptor signals), `binding` and `regulation`.
 
 A stimulus is one event: its fast surge fires when it first appears or grows, not on
@@ -117,10 +118,16 @@ stimulus ──> reflex ─────────────┐
 
 ## State on disk
 
-PhysioCore saves its state after every emitted tick to
-`<base_path>/consciousness/state_memory/physio_core_state.json` and resumes from it at
-start. Pass `base_path` to choose where; without it the folder is created next to the
-package. The file is git-ignored.
+Pass `base_path` to keep a body between runs. PhysioCore then saves it after every
+emitted tick to `<base_path>/consciousness/state_memory/physio_core_state.json` and
+resumes from it at start. Without `base_path` the body lives in memory only and nothing
+is written.
+
+For several bodies under one `base_path`, give each a `tenant_id` (one plain folder
+name). Two running bodies must not share a file: the last one to save wins.
+
+A state file that cannot be read is renamed, never overwritten, and the body starts
+fresh with a warning.
 
 ## Driving it with a bus
 
@@ -151,7 +158,7 @@ bus.publish(BUS_PHYSICAL, {"event_type": "STIMULUS_PERCEIVED",
 | `physio_core/logic/autonomic/` | Sympathetic and parasympathetic tone |
 | `physio_core/logic/vitals/` | Heart rate, breathing, vagus tone |
 | `physio_core/configs/` | Model parameters and the hormone specification |
-| `physio_core/schema/`, `contract/`, `validation/` | Payload schemas and coherence rules |
+| `physio_core/schema/`, `contract/` | What is published and accepted on the bus |
 | `physio_core/bus.py` | `LocalBus` and the channel name |
 
 ## Limitations
@@ -176,4 +183,4 @@ describe the intent and add or update a test that shows it.
 
 ## License
 
-Apache License 2.0. See [LICENSE](LICENSE).
+Apache License 2.0. See [LICENSE](https://github.com/Freshair129/physio-core/blob/main/LICENSE).

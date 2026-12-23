@@ -3,7 +3,6 @@ FastReflexEngine (IRE v7.1)
 Immediate neural reflex surge engine
 """
 
-import numpy as np
 import yaml
 import os
 from typing import Dict, Union

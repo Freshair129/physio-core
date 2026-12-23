@@ -4,13 +4,12 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "physiocore-engine"
-version = "2.4.4"
+version = "2.5.0"
 description = "Engineering simulation of an endocrine, blood, receptor, autonomic and vitals layer for embodied software agents. Not a medical model."
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
     "PyYAML>=6.0",
-    "numpy>=2.0",
 ]
 license = "Apache-2.0"
 license-files = ["LICENSE"]
@@ -25,6 +24,7 @@ classifiers = [
 
 [project.urls]
 Homepage = "https://github.com/Freshair129/physio-core"
+Changelog = "https://github.com/Freshair129/physio-core/blob/main/CHANGELOG.md"
 Issues = "https://github.com/Freshair129/physio-core/issues"
 
 [project.optional-dependencies]
@@ -39,8 +39,6 @@ physio_core = [
     "configs/*.yaml",
     "schema/*.json",
     "contract/*.yaml",
-    "validation/*.yaml",
-    "validation/**/*.json",
 ]
 
 [tool.pytest.ini_options]

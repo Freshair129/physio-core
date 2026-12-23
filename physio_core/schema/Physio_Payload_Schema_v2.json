@@ -1,109 +1,243 @@
 {
-    "$schema": "http://json-schema.org/draft-07/schema#",
-    "title": "PhysioCore Output Payload Schema",
-    "description": "Strict specification for biological signals published to bus:physical.",
-    "type": "object",
-    "required": [
-        "ans_state",
-        "blood_levels",
-        "timestamp",
-        "state_hash_ref"
-    ],
-    "properties": {
-        "timestamp": {
-            "type": "number",
-            "description": "Unix timestamp of the biological step."
-        },
-        "state_hash_ref": {
-            "type": "string",
-            "pattern": "^S1-",
-            "description": "Hash of the system state this payload refers to."
-        },
-        "ans_state": {
-            "type": "object",
-            "required": [
-                "sympathetic",
-                "parasympathetic",
-                "balance",
-                "dominance"
-            ],
-            "properties": {
-                "sympathetic": {
-                    "type": "number",
-                    "minimum": 0,
-                    "maximum": 1
-                },
-                "parasympathetic": {
-                    "type": "number",
-                    "minimum": 0,
-                    "maximum": 1
-                },
-                "balance": {
-                    "type": "number",
-                    "description": "Ratio or difference between S/P"
-                },
-                "dominance": {
-                    "type": "string",
-                    "enum": [
-                        "sympathetic",
-                        "parasympathetic",
-                        "neutral"
-                    ]
-                }
-            }
-        },
-        "blood_levels": {
-            "type": "object",
-            "patternProperties": {
-                "^ESC_[H|N|P]\\d{2}_[A-Z]+$": {
-                    "type": "number",
-                    "minimum": 0
-                }
-            },
-            "description": "Hormone concentrations indexed by ESC IDs (e.g., ESC_H01_ADRENALINE)."
-        },
-        "receptor_signals": {
-            "type": "object",
-            "properties": {
-                "amygdala": {
-                    "type": "number"
-                },
-                "prefrontal_cortex": {
-                    "type": "number"
-                },
-                "hippocampus": {
-                    "type": "number"
-                },
-                "ventral_striatum": {
-                    "type": "number"
-                }
-            }
-        },
-        "reflex_vector": {
-            "type": "object",
-            "properties": {
-                "freeze": {
-                    "type": "number",
-                    "minimum": 0,
-                    "maximum": 1
-                },
-                "flee": {
-                    "type": "number",
-                    "minimum": 0,
-                    "maximum": 1
-                },
-                "fight": {
-                    "type": "number",
-                    "minimum": 0,
-                    "maximum": 1
-                },
-                "approach": {
-                    "type": "number",
-                    "minimum": 0,
-                    "maximum": 1
-                }
-            }
-        }
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "PhysioCore output payload",
+  "description": "What PhysioCore publishes on the bus:physical channel after each emitted tick.",
+  "type": "object",
+  "required": [
+    "timestamp",
+    "dt",
+    "autonomic",
+    "blood",
+    "vitals",
+    "receptor_signals",
+    "receptor_activation",
+    "binding",
+    "regulation"
+  ],
+  "properties": {
+    "timestamp": {
+      "type": "string",
+      "description": "Local time of publication, ISO 8601."
     },
-    "additionalProperties": false
+    "dt": {
+      "type": "number",
+      "minimum": 0,
+      "description": "Simulated seconds this payload covers."
+    },
+    "autonomic": {
+      "type": "object",
+      "required": [
+        "sympathetic",
+        "parasympathetic"
+      ],
+      "properties": {
+        "sympathetic": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "parasympathetic": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        }
+      },
+      "additionalProperties": false
+    },
+    "blood": {
+      "type": "object",
+      "description": "Plasma level per hormone id, e.g. ESC_H01_ADRENALINE.",
+      "additionalProperties": {
+        "type": "number",
+        "minimum": 0
+      }
+    },
+    "vitals": {
+      "type": "object",
+      "required": [
+        "bpm",
+        "rpm",
+        "vagus_tone",
+        "breath_phase",
+        "bpm_instant",
+        "hrv_index",
+        "bp",
+        "systolic_mmhg",
+        "diastolic_mmhg",
+        "map_mmhg",
+        "pulse_pressure_mmhg"
+      ],
+      "properties": {
+        "bpm": {
+          "type": "number",
+          "minimum": 0
+        },
+        "rpm": {
+          "type": "number",
+          "minimum": 0
+        },
+        "vagus_tone": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "breath_phase": {
+          "type": "number",
+          "minimum": 0
+        },
+        "bpm_instant": {
+          "type": "number",
+          "minimum": 0
+        },
+        "hrv_index": {
+          "type": "number",
+          "minimum": 0
+        },
+        "bp": {
+          "type": "string",
+          "description": "systolic/diastolic, e.g. 118/76"
+        },
+        "systolic_mmhg": {
+          "type": "number",
+          "minimum": 0
+        },
+        "diastolic_mmhg": {
+          "type": "number",
+          "minimum": 0
+        },
+        "map_mmhg": {
+          "type": "number",
+          "minimum": 0
+        },
+        "pulse_pressure_mmhg": {
+          "type": "number",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false
+    },
+    "receptor_signals": {
+      "type": "object",
+      "description": "receptor system -> hormone id -> signal (negative = inhibitory).",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "number"
+        }
+      }
+    },
+    "receptor_activation": {
+      "type": "object",
+      "description": "Per hormone: 0 = at rest, 1 = full scale, negative = below rest.",
+      "additionalProperties": {
+        "type": "number",
+        "minimum": -1,
+        "maximum": 1
+      }
+    },
+    "binding": {
+      "type": "object",
+      "description": "Protein binding per carried hormone.",
+      "additionalProperties": {
+        "type": "object",
+        "required": [
+          "free_pct",
+          "free",
+          "bound",
+          "total"
+        ],
+        "properties": {
+          "free_pct": {
+            "type": "number",
+            "minimum": 0
+          },
+          "free": {
+            "type": "number",
+            "minimum": 0
+          },
+          "bound": {
+            "type": "number",
+            "minimum": 0
+          },
+          "total": {
+            "type": "number",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "regulation": {
+      "type": "object",
+      "required": [
+        "hpa",
+        "circadian"
+      ],
+      "properties": {
+        "hpa": {
+          "type": "object",
+          "required": [
+            "crh",
+            "acth",
+            "cortisol_drive",
+            "activation",
+            "stage"
+          ],
+          "properties": {
+            "crh": {
+              "type": "number"
+            },
+            "acth": {
+              "type": "number"
+            },
+            "cortisol_drive": {
+              "type": "number"
+            },
+            "activation": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "stage": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false
+        },
+        "circadian": {
+          "type": "object",
+          "required": [
+            "hour",
+            "phase",
+            "clock_fraction",
+            "active_windows"
+          ],
+          "properties": {
+            "hour": {
+              "type": "number",
+              "minimum": 0
+            },
+            "phase": {
+              "type": "string"
+            },
+            "clock_fraction": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "active_windows": {
+              "type": "array"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "__metadata__": {
+      "type": "object",
+      "description": "Added by LocalBus: timestamp, channel, publisher."
+    }
+  },
+  "additionalProperties": false
 }

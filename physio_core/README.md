@@ -3,7 +3,7 @@
 Source for the physiology engine. See the [top-level README](../README.md) for
 installation, usage and limitations.
 
-**Version**: 2.4.4 (pre-release)
+**Version**: 2.5.0 (pre-release)
 
 ## Overview
 
@@ -29,8 +29,9 @@ Logic lives in `logic/`, one folder per layer:
 - `physio_core.py`: the `PhysioCore` class and its main loop.
 - `bus.py`: `LocalBus`, a small in-process publish/subscribe bus.
 - `configs/`: hormone specification, basal levels and decay constants.
-- `contract/`, `schema/`, `validation/`: payload contract, JSON schemas and
-  coherence rules.
+- `contract/`, `schema/`: what the engine publishes and accepts on the bus.
+- `validation/`: early design drafts. The engine does not use them, they do not
+  describe the current payload, and they are not part of the installed package.
 - `tests/`: the offline test suite.
 
 ## Design rules

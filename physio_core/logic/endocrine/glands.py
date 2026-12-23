@@ -131,7 +131,9 @@ class EndocrineGland:
 
         # 2. Basal Production & Physiological Noise
         basal_rate = state.get("basal_rate_pg_sec", 0.0)
-        noise_factor = 1.0 + (random.uniform(-0.1, 0.1)) # +/- 10% Jitter
+        # +/- 10% jitter. Not drawn when it would have no effect (PhysioCore keeps this
+        # rate at 0), so the engine leaves the host program's random stream alone.
+        noise_factor = 1.0 + random.uniform(-0.1, 0.1) if basal_rate else 1.0
         effective_basal = basal_rate * noise_factor * inhibition_mult
         basal_pg = effective_basal * dt
 

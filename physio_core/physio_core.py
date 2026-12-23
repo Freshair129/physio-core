@@ -1,5 +1,5 @@
 """
-PhysioCore (Independent Version: 2.4.4)
+PhysioCore (Independent Version: 2.5.0)
 
 Role:
 - Orchestrate full physiological loop
@@ -13,14 +13,16 @@ STRICT RULES:
 - **STRUCTURAL LOCK**: This system uses a dedicated `logic/` directory structure. DO NOT refactor into Module/Node hierarchy.
 """
 
+import copy
 import json
 import math
+import numbers
+import os
 import yaml
-import time
 from pathlib import Path
 from datetime import datetime, timedelta
 from typing import Dict, Any, List, Union, Optional
-from ._log import info, safe_print
+from ._log import info, warn
 from .bus import BUS_PHYSICAL, SYSTEM_PHYSIO
 
 # --- Endocrine ---
@@ -49,10 +51,37 @@ def clamp(x, lo, hi):
     return max(lo, min(hi, x))
 
 
+def require_finite(section):
+    """Raise ValueError unless `section` is a (nested) dict of finite numbers."""
+    if not isinstance(section, dict):
+        raise ValueError(f"expected an object, found {type(section).__name__}")
+    for key, value in section.items():
+        if isinstance(value, dict):
+            require_finite(value)
+        elif not isinstance(value, (int, float)) or not math.isfinite(value):
+            raise ValueError(f"{key} is not a finite number: {value!r}")
+
+
+def finite_seconds(name, value):
+    value = float(value)
+    if not math.isfinite(value):
+        raise ValueError(f"{name} must be a finite number of seconds, not {value}")
+    return value
+
+
 class PhysioCore:
     """
     Full physiological pipeline controller
+
+    base_path: folder the body is saved under and resumed from. Without it the body
+        lives in memory only and nothing is written.
+    tenant_id: name of a separate body under the same base_path (one plain folder name).
     """
+
+    # Format of the state file; a file with a higher number is left alone.
+    STATE_VERSION = 1
+    # Where versions before 2.5.0 saved the body when base_path was not given.
+    LEGACY_BASE_PATH = Path(__file__).resolve().parent.parent
 
     def __init__(
         self,
@@ -61,14 +90,11 @@ class PhysioCore:
         bus: Any = None,
         base_path: Optional[Path] = None,
         tenant_id: Optional[str] = None,
-        # Legacy params kept for compatibility but ignored if config_path provided
-        **kwargs
     ):
-        # ... (init logic)
         self.state_store = state_store
         self.bus = bus
         self.config_path = config_path
-        self.base_path = Path(base_path) if base_path else Path(__file__).resolve().parent.parent
+        self.base_path = Path(base_path) if base_path is not None else None
         # [Persistence] state_ownership: physio_core_state.json (registry). PhysioCore
         # previously had no _save_state/_load_state at all - every restart rebuilt
         # gland states, plasma, receptor sensitisation and the HPA integrators from
@@ -76,11 +102,11 @@ class PhysioCore:
         # accumulated. Default (tenant_id=None) stays ONE shared file - a single
         # continuous body. An opt-in tenant_id instead nests state under its own
         # subdirectory, so separate bodies never share history.
-        state_dir = self.base_path / "consciousness" / "state_memory"
-        if tenant_id:
-            state_dir = state_dir / tenant_id
-            state_dir.mkdir(parents=True, exist_ok=True)
-        self.state_file = state_dir / "physio_core_state.json"
+        # No base_path means no file at all: an implicit location (it used to be the
+        # folder holding the package) is shared by every program in the environment.
+        self.state_file = (
+            self._state_path(self.base_path, tenant_id) if self.base_path is not None else None)
+        self._legacy_state_file = self._state_path(self.LEGACY_BASE_PATH, tenant_id)
         # Real elapsed time between reactive ticks (see _compute_reactive_dt). None
         # until the first tick this process, or restored from a persisted state.
         self._last_tick_at: Optional[datetime] = None
@@ -97,7 +123,8 @@ class PhysioCore:
 
         # 1. Load Unified Config
         info(f"Loading config: {config_path}")
-        self.config = yaml.safe_load(open(config_path, encoding='utf-8'))
+        with open(config_path, encoding='utf-8') as f:
+            self.config = yaml.safe_load(f)
         
         # 2. Extract Subsystem Configs
         subsystems = self.config.get("subsystems", {})
@@ -113,7 +140,8 @@ class PhysioCore:
         base_dir = Path(config_path).parent
         spec_full_path = base_dir / spec_path_str
         
-        self.endo_cfg = yaml.safe_load(open(spec_full_path, encoding='utf-8'))
+        with open(spec_full_path, encoding='utf-8') as f:
+            self.endo_cfg = yaml.safe_load(f)
 
         # Streaming definitions
         self.CORE_HORMONES = [
@@ -205,19 +233,15 @@ class PhysioCore:
             self._calibrate_receptors_to_range(gland_data)
         self._build_activation_reference(gland_data)
 
-        # Reflex Engine typically wants a file path or dict?
-        # Original code: self.reflex = FastReflexEngine(self.reflex_cfg_path)
-        # Check FastReflexEngine!
-        # Assuming we can pass dict or we save it to logic/reflex/reflex_dynamic.yaml
-        # For now, let's look at FastReflexEngine usage. Warning here.
-        
-        # Checking FastReflexEngine signature... 
-        # (Self-correction: I should check if it accepts dict. Assuming yes for V9 modernization)
-        # Use a temporary hack: Pass the dict. If it fails, I'll fix it.
-        # Ideally, I should view FastReflexEngine.
-        
-        self.reflex = FastReflexEngine(self.reflex_cfg) # HOPEFULLY accepts dict
+        self.reflex = FastReflexEngine(self.reflex_cfg)
         self.autonomic = AutonomicResponseEngine(self.autonomic_cfg)
+
+        self._known_triggers = (
+            set(self.stimulus_map) | set(glands)
+            | set(self.hpa.hpa["dynamics"].get("hypothalamus", {}).get("input", {}))
+            | {path.get("stimulus_type") for path in self.reflex.pathways}
+        )
+        self._warned = set()  # stimulus problems already reported
 
         # --- Vitals Integration ---
         self.vitals = VitalsEngine(subsystems.get("vitals", {}))
@@ -258,7 +282,46 @@ class PhysioCore:
         "GH": "ESC_H15_GROWTH_HORMONE",
     }
 
+    @staticmethod
+    def _state_path(base_path: Path, tenant_id: Optional[str] = None) -> Path:
+        folder = base_path / "consciousness" / "state_memory"
+        if tenant_id is not None:
+            # One plain folder name: anything else could leave base_path or land on
+            # another body (Windows drops trailing dots and spaces).
+            if (not isinstance(tenant_id, str) or not tenant_id
+                    or tenant_id[-1] in ". " or any(c in tenant_id for c in "/\\:\0")):
+                raise ValueError(f"tenant_id must be one plain folder name, not {tenant_id!r}")
+            folder = folder / tenant_id
+        return folder / "physio_core_state.json"
+
+    def known_triggers(self) -> set:
+        """Every stimulus name this body reacts to (triggers and hormone ids)."""
+        return set(self._known_triggers)
+
+    def _warn_once(self, key, message):
+        # Capped, so names made up by a caller cannot grow the set or flood the log.
+        if key not in self._warned and len(self._warned) < 100:
+            self._warned.add(key)
+            warn(message)
+
+    def _clean_stimuli(self, stimuli) -> Dict[str, float]:
+        """The part of `stimuli` the body can use: known names, finite numbers, within
+        [-1, 1]. One infinite value would otherwise turn the HPA integrators into NaN for
+        good. Non-numeric values under other names are metadata and pass silently."""
+        clean = {}
+        for name, value in (stimuli.items() if isinstance(stimuli, dict) else ()):
+            known = name in self._known_triggers
+            number = isinstance(value, numbers.Real) and not isinstance(value, bool)
+            if known and number and math.isfinite(value):
+                clean[name] = clamp(float(value), -1.0, 1.0)
+            elif known:
+                self._warn_once((name, "value"), f"Ignored stimulus {name}={value!r}: not a finite number")
+            elif number:
+                self._warn_once(name, f"Ignored unknown stimulus {name!r}; see PhysioCore.known_triggers()")
+        return clean
+
     def step(self, stimuli, zeitgebers, dt):
+        dt = finite_seconds("dt", dt)
         now = datetime.now()
         # Any caller that advances the body (the 30 Hz dashboard loop included) owns that
         # span of time, so the next turn's recovery does not apply it a second time.
@@ -295,6 +358,7 @@ class PhysioCore:
         does not depend on the provider's speed. The tail of the response is recovered
         in the next turn's Phase R.
         """
+        gap_sec = finite_seconds("gap_sec", gap_sec)
         cfg = self.config.get("global", {}).get("recovery", {})
         max_gap = float(cfg.get("max_gap_sec", 2592000.0))      # 30 days, numeric hygiene
         max_steps = int(cfg.get("max_substeps", 240))
@@ -302,7 +366,7 @@ class PhysioCore:
         latency = float(self.config.get("global", {}).get("reaction_latency_sec", 5.0))
 
         now = now or datetime.now()
-        gap = max(0.0, min(float(gap_sec), max_gap))
+        gap = max(0.0, min(gap_sec, max_gap))
         if gap > 0.0:
             n = int(max(1, min(max_steps, -(-gap // step_sec))))
             h = gap / n
@@ -322,6 +386,8 @@ class PhysioCore:
         return out
 
     def _run_tick(self, stimuli, zeitgebers, dt, now, emit=True, emit_dt=None):
+        stimuli = self._clean_stimuli(stimuli)
+
         # 1. Endocrine Regulation (HPA/Circadian)
         plasma_snapshot = self.blood.get_concentrations()
         hpa_mod = self.hpa.step(stimuli, plasma_snapshot, dt, event_ref_sec=self._reaction_latency())
@@ -355,20 +421,15 @@ class PhysioCore:
         # --------------------------------------------------
         # RIS UPDATE: Apply Direct Stimulus Mappings
         # --------------------------------------------------
-        if isinstance(stimuli, dict):
-            for stim_id, intensity in stimuli.items():
-                # Non-numeric values are metadata (tags, anchors), never magnitudes.
-                if not isinstance(intensity, (int, float)) or isinstance(intensity, bool):
-                    continue
-
-                if stim_id in self.stimulus_map:
-                    # Semantic trigger -> weighted hormone response
-                    for h_id, weight in self.stimulus_map[stim_id]:
-                        _add(h_id, float(intensity) * weight)
-                elif stim_id in self.endocrine.glands:
-                    # Direct chemical impact (the `bio_impacts` channel). Previously
-                    # unreachable: bio_impacts was a nested dict that nothing unpacked.
-                    _add(stim_id, float(intensity))
+        for stim_id, intensity in stimuli.items():
+            if stim_id in self.stimulus_map:
+                # Semantic trigger -> weighted hormone response
+                for h_id, weight in self.stimulus_map[stim_id]:
+                    _add(h_id, intensity * weight)
+            elif stim_id in self.endocrine.glands:
+                # Direct chemical impact (the `bio_impacts` channel). Previously
+                # unreachable: bio_impacts was a nested dict that nothing unpacked.
+                _add(stim_id, intensity)
 
         endo_stimuli = {}
         suppress = {}
@@ -469,7 +530,7 @@ class PhysioCore:
                     "production_pg_s": dict(production), "hpa_excess": hpa_excess,
                     "released_pg": dict(endo_out.get("released_pg", {})),
                     "surge_pg": dict(endo_out.get("surge_pg", {})),
-                    "reflex": dict(reflex_surges), "stimuli": dict(stimuli) if isinstance(stimuli, dict) else {},
+                    "reflex": dict(reflex_surges), "stimuli": dict(stimuli),
                     "dt": dt, "setpoint_levels": dict(self._setpoint_levels),
                     "flow_factor": flow_modifier,
                 })
@@ -519,22 +580,20 @@ class PhysioCore:
         }
 
     def get_snapshot(self) -> Dict[str, Any]:
+        """The body's current state, as a copy: changing it does not change the body."""
         vitals_data = {
             "bpm": round(self.vitals.bpm, 1),
             "rpm": round(self.vitals.rpm, 1),
             "vagus_tone": round(self.vitals.vagus_tone, 2)
         }
         vitals_data.update(self._last_hemo)  # bp / systolic / diastolic / map
-        return {
+        return copy.deepcopy({
             "autonomic": self.autonomic.state,
-            "blood": self.blood.plasma,
+            "blood": dict(self.blood.plasma),
             "vitals": vitals_data,
             "binding": self._last_binding,
             "regulation": self._last_regulation
-        }
-
-    def get_state(self) -> Dict[str, Any]:
-        return self.get_snapshot()
+        })
 
     def get_state(self) -> Dict[str, Any]:
         """Backward-compatible alias of get_snapshot()."""
@@ -675,10 +734,17 @@ class PhysioCore:
         gland states (inventory/refractory), plasma levels, receptor
         sensitisation, the reflex surge cache, autonomic tone, the HPA
         integrators, and vitals. Circadian phase is derived from the wall clock
-        and CircadianController is stateless, so nothing to save there."""
+        and CircadianController is stateless, so nothing to save there.
+
+        The file is written beside the old one and then swapped in, so a crash or a
+        full disk in the middle of a save leaves the previous state intact."""
+        if self.state_file is None:
+            return
+        tmp = self.state_file.with_name(f"{self.state_file.name}.{os.getpid()}.tmp")
         try:
             self.state_file.parent.mkdir(parents=True, exist_ok=True)
             data = {
+                "state_version": self.STATE_VERSION,
                 "endocrine": self.endocrine.export_states(),
                 "gland_pool_scale": dict(self.gland_pool_scale),
                 "blood": self.blood.get_state(),
@@ -694,63 +760,95 @@ class PhysioCore:
                 "last_tick_at": self._last_tick_at.isoformat() if self._last_tick_at else None,
                 "saved_at": datetime.now().isoformat(),
             }
-            with open(self.state_file, 'w', encoding='utf-8') as f:
-                json.dump(data, f, indent=2, ensure_ascii=False)
+            with open(tmp, 'w', encoding='utf-8') as f:
+                json.dump(data, f, indent=2, ensure_ascii=False, allow_nan=False)
+            os.replace(tmp, self.state_file)
         except Exception as e:
-            safe_print(f"[PhysioCore] ⚠️ Error saving state: {e}")
+            warn(f"Could not save state to {self.state_file}: {e}")
+            try:
+                tmp.unlink(missing_ok=True)
+            except OSError:
+                pass
 
     def _load_state(self):
-        """Restore the body from its last save, if one exists. Any missing or
-        malformed section is skipped, not fatal - the corresponding subsystem
-        simply keeps its config-derived defaults for that piece."""
+        """Restore the body from its last save, if one exists. A missing or damaged
+        section is skipped, not fatal: that subsystem keeps its config-derived
+        defaults and the others are still restored. A file that cannot be used at all
+        is renamed, never overwritten."""
+        if self.state_file is None:
+            old = self._legacy_state_file
+            if old.exists():
+                warn(f"This body is not saved because no base_path was given. Versions before "
+                     f"2.5.0 saved it to {old}; pass base_path={str(self.LEGACY_BASE_PATH)!r} to keep using it.")
+            return
         if not self.state_file.exists():
             return
         try:
             with open(self.state_file, 'r', encoding='utf-8') as f:
                 data = json.load(f)
+            if not isinstance(data, dict):
+                raise ValueError("not a JSON object")
+            version = data.get("state_version", 0)  # absent before 2.5.0
+            if not isinstance(version, int) or version > self.STATE_VERSION:
+                raise ValueError(f"unsupported state_version {version!r}")
         except Exception as e:
-            safe_print(f"[PhysioCore] ⚠️ Error loading state (starting fresh): {e}")
+            self._set_state_aside(e)
             return
 
+        def load_endocrine(states):
+            # Inventories are saved in pg at the scale in force when saved (absent
+            # marker = legacy 1.0). Convert to the current scale so a body saved
+            # before calibration does not wake up "exhausted".
+            saved_scale = data.get("gland_pool_scale") or {}
+            converted = {}
+            for h_id, state in states.items():
+                state = dict(state)
+                old = float(saved_scale.get(h_id, 1.0)) or 1.0
+                new = float(self.gland_pool_scale.get(h_id, 1.0)) or 1.0
+                if abs(old - new) > 1e-12 and "inventory" in state:
+                    state["inventory"] = float(state["inventory"]) * new / old
+                converted[h_id] = state
+            self.endocrine.load_states(converted)
+
+        def restore(name, load):
+            section = data.get(name)
+            if not section:
+                return False
+            try:
+                require_finite(section)
+                load(section)
+                return True
+            except Exception as e:
+                warn(f"Skipped the damaged '{name}' section of {self.state_file}: {e}")
+                return False
+
+        restore("endocrine", load_endocrine)
+        # Without saved plasma a body starts like a fresh one, at the set-point.
+        self._resumed = restore("blood", self.blood.load_state)
+        for name in ("receptor", "reflex", "autonomic", "hpa", "vitals"):
+            restore(name, getattr(self, name).load_state)
+        restore("setpoint_rest", self._setpoint_rest.update)
+        self._end_event()  # after a restart the next stimulus is a new event
+
+        for name in ("last_hemo", "last_binding", "last_regulation"):
+            value = data.get(name)
+            setattr(self, f"_{name}", value if isinstance(value, dict) else {})
+        if data.get("last_tick_at"):
+            try:
+                self._last_tick_at = datetime.fromisoformat(data["last_tick_at"])
+            except (TypeError, ValueError):
+                self._last_tick_at = None
+        info(f"Resumed biological state from {self.state_file.name}")
+
+    def _set_state_aside(self, reason):
+        """Rename a state file this version cannot use, so the next save does not destroy it."""
+        kept = self.state_file.with_name(
+            f"{self.state_file.name}.unusable-{datetime.now():%Y%m%dT%H%M%S%f}")
         try:
-            if data.get("endocrine"):
-                # Inventories are saved in pg at the scale in force when saved (absent
-                # marker = legacy 1.0). Convert to the current scale so a body saved
-                # before calibration does not wake up "exhausted".
-                saved_scale = data.get("gland_pool_scale") or {}
-                for h_id, state in data["endocrine"].items():
-                    old = float(saved_scale.get(h_id, 1.0)) or 1.0
-                    new = float(self.gland_pool_scale.get(h_id, 1.0)) or 1.0
-                    if abs(old - new) > 1e-12 and isinstance(state, dict) and "inventory" in state:
-                        state["inventory"] = float(state["inventory"]) * new / old
-                self.endocrine.load_states(data["endocrine"])
-            if data.get("blood"):
-                self.blood.load_state(data["blood"])
-            if data.get("receptor"):
-                self.receptor.load_state(data["receptor"])
-            if data.get("reflex"):
-                self.reflex.load_state(data["reflex"])
-            if data.get("autonomic"):
-                self.autonomic.load_state(data["autonomic"])
-            if data.get("hpa"):
-                self.hpa.load_state(data["hpa"])
-            if data.get("vitals"):
-                self.vitals.load_state(data["vitals"])
-            self._end_event()  # after a restart the next stimulus is a new event
-            for h_id, v in (data.get("setpoint_rest") or {}).items():
-                self._setpoint_rest[h_id] = float(v)
-            self._last_hemo = data.get("last_hemo") or {}
-            self._last_binding = data.get("last_binding") or {}
-            self._last_regulation = data.get("last_regulation") or {}
-            if data.get("last_tick_at"):
-                try:
-                    self._last_tick_at = datetime.fromisoformat(data["last_tick_at"])
-                except ValueError:
-                    self._last_tick_at = None
-            self._resumed = True
-            info(f"Resumed biological state from {self.state_file.name}")
-        except Exception as e:
-            safe_print(f"[PhysioCore] ⚠️ Error applying loaded state: {e}")
+            os.replace(self.state_file, kept)
+            warn(f"Starting a fresh body: {self.state_file} is unusable ({reason}). Kept as {kept.name}.")
+        except OSError as e:
+            warn(f"Starting a fresh body: {self.state_file} is unusable ({reason}) and could not be renamed: {e}")
 
     # --------------------------------------------------
     # Signal Handlers (bus)

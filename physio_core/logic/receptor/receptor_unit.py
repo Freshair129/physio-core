@@ -3,7 +3,6 @@ ReceptorUnit
 Full ligand–receptor interaction with plasticity
 """
 
-import numpy as np
 import time
 
 
@@ -61,4 +60,4 @@ class ReceptorUnit:
             rate = 1.0 / tau_up
 
         self.sensitization += (target - self.sensitization) * rate * dt
-        self.sensitization = np.clip(self.sensitization, 0.1, 2.0)
+        self.sensitization = min(2.0, max(0.1, self.sensitization))

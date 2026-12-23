@@ -9,7 +9,6 @@ Role:
 """
 
 import math
-import random
 
 class VitalsEngine:
     def __init__(self, config: dict = None):

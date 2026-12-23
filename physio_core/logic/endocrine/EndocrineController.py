@@ -93,9 +93,12 @@ class EndocrineController:
         }
 
     def load_states(self, state_map: Dict[str, dict]):
-        for h_id, state in state_map.items():
-            if h_id in self.states:
-                self.states[h_id] = state.copy()
+        """Merge saved states over the current ones; nothing changes if any is malformed."""
+        merged = {
+            h_id: {**self.states[h_id], **state}
+            for h_id, state in state_map.items() if h_id in self.states
+        }
+        self.states.update(merged)
 
     def export_states(self) -> Dict[str, dict]:
         return {
